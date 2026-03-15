@@ -1,0 +1,32 @@
+##------------------iSCSI ---------------------------------------
+
+## -- iSCSI target
+
+ign:           "iqn.2026-03.test.org.test"
+target_iqn:    "{{ ign }}:target1"
+target_portal: "10.10.10.10"  
+
+lvm_size: "5G"
+
+iscsi_clients:
+  - name: "gfs1"
+    ip: 10.10.10.11
+  - name: "gfs2"
+    ip: 10.10.10.12
+  - name: "gfs3" 
+    ip: 10.10.10.13  
+
+##---------------------------------------------------------------
+
+##-------- GFS2, Corosync ---------------------------------------
+
+## Corosync
+corosync_cluster_name: "gfs2cluster"
+
+## GFS2
+iscsi_dev:  "/dev/sda" 
+mnt_point:  "/mnt/gfs2/"
+
+## Main host to deploy the Filesystem&&PAcemaker
+host_deploy: "gfs1"
+##------------------------------------------------------------------

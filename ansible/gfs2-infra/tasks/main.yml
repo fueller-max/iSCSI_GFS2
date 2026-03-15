@@ -1,0 +1,89 @@
+#SPDX-License-Identifier: MIT-0
+---
+# tasks file for ha-gfs-infra
+
+  ## https://manpages.ubuntu.com/manpages/focal/man5/gfs2.5.html    
+
+- name: Perform apt update
+  ansible.builtin.apt:
+      update_cache: yes
+      cache_valid_time: 3600 
+
+- name: Install list of all neccessary packages for 
+  package:
+      name:
+          - corosync 
+          - pacemaker
+          - gfs2-utils 
+          - pcs
+          - resource-agents-extra
+          - ldmtool
+          - dlm-controld
+          - crmsh
+      state: present
+
+- name: Replace the whole content of /etc/hosts
+  ansible.builtin.template:
+      src:  templates/hosts.j2          
+      dest: /etc/hosts      
+      owner: root                           
+      group: root                           
+      mode: '0644' 
+
+- name: Template and copy corosync.conf  
+  ansible.builtin.template:
+      src:  templates/corosync.conf.j2         
+      dest: /etc/corosync/corosync.conf     
+      owner: root                           
+      group: root                           
+      mode: '0644'      
+  notify:
+      - Restart Corosync service      
+
+- name: Create File System GFS2 on the first client with DLM
+  ansible.builtin.shell: |
+        echo "y" | mkfs.gfs2 -p lock_dlm -t {{ corosync_cluster_name }}:clusterdisk -j "{{ groups['clients'] | length }}" {{ iscsi_dev }}
+  run_once: true
+  delegate_to: "{{ host_deploy }}"  
+
+- name: Create mount point on each client 
+  ansible.builtin.file:
+    path: "{{ mnt_point }}"
+    state: directory  
+ 
+ ## mkpasswd --method=sha-512
+ ##
+- name: Update password for hacluster user
+  ansible.builtin.user:
+      name: hacluster
+      password: '$6$z6PjpY/We6FOt4d4$B2DNnsWjonOo0FqPdbT4hUxF6BMQEG1x65ARTb3h/mb/lJoijCdkamTtKApATtWnP2.NAtHFCoR5iCHh9huu.1'
+
+- name: Authenticating the nodes for Pacemaker
+  ansible.builtin.shell: |
+         pcs host auth {{ iscsi_clients | map(attribute='name') | join(' ')}} -u hacluster -p hacluster
+  run_once: true
+  delegate_to: "{{ host_deploy }}"
+
+- name: Start Pacemaker cluster 
+  ansible.builtin.shell: |
+        pcs cluster start --all          
+  run_once: true
+  delegate_to: "{{ host_deploy }}"
+
+- name: Create a basic resource for Pacemaker
+  ansible.builtin.shell: |
+        pcs resource create gfs-fs ocf:heartbeat:Filesystem device="{{ iscsi_dev }}" directory="{{ mnt_point }}" fstype="gfs2" options="noatime" 
+  run_once: true
+  delegate_to: "{{ host_deploy }}"
+
+- name: Create a cloned resource for Pacemaker
+  ansible.builtin.shell: |
+        pcs resource clone gfs-fs meta clone-max="{{ groups['clients'] | length }}" 
+  run_once: true
+  delegate_to: "{{ host_deploy }}"    
+
+- name: Disable STONITH (only in dev/test mode!!!)
+  ansible.builtin.shell: |
+        pcs property set stonith-enabled=false
+  run_once: true
+  delegate_to: "{{ host_deploy }}"
