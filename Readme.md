@@ -1,0 +1,1 @@
+Terraform + Ansible project to deploy iSCSI + GFS2 cluster using Pacemaker
